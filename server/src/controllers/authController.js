@@ -13,7 +13,9 @@ const asyncHandler = require('../middleware/asyncHandler');
 const getCookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
-  sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
+  // Frontend and API live on different Vercel domains in production, so the
+  // refresh cookie must be SameSite=None (strict/lax would never be sent).
+  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
   path: '/api/auth',
   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
 });

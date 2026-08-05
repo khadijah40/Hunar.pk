@@ -5,7 +5,12 @@ const crypto = require('crypto');
 const ApiError = require('../utils/ApiError');
 
 // ── Storage root: server/uploads (gitignored) ──────────────────────
-const UPLOADS_ROOT = path.resolve(__dirname, '../../uploads');
+// On Vercel only /tmp is writable and files DO NOT persist between
+// invocations — swap this for Cloudinary/Vercel Blob before relying on
+// uploads in production.
+const UPLOADS_ROOT = process.env.VERCEL
+  ? '/tmp/uploads'
+  : path.resolve(__dirname, '../../uploads');
 
 // Route by upload type into a subfolder under server/uploads.
 const subfolderFor = (req) => {

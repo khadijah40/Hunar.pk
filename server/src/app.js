@@ -13,10 +13,18 @@ const ApiError = require('./utils/ApiError');
 // ── Local uploads (free, no Cloudinary) ─────────────────────────────
 // The multer middleware in middleware/upload.js writes files here. Ensure
 // the folder exists at boot so express.static has something to serve.
-const UPLOADS_DIR = path.join(__dirname, '../uploads');
+// On Vercel the deployment bundle is read-only; /tmp is the only writable
+// path (and is ephemeral — see middleware/upload.js).
+const UPLOADS_DIR = process.env.VERCEL
+  ? '/tmp/uploads'
+  : path.join(__dirname, '../uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const app = express();
+
+// Behind Vercel's proxy — required so express-rate-limit and secure cookies
+// see the real client IP/protocol instead of rejecting X-Forwarded-For.
+app.set('trust proxy', 1);
 
 // ── Security headers ────────────────────────────────────────────────
 app.use(
