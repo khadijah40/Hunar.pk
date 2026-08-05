@@ -1,0 +1,119 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply text-gray-900 antialiased;
+    font-family: 'Poppins', sans-serif;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Playfair Display', serif;
+  }
+}
+
+@layer components {
+  /* Unified button system. Use the size variants (.btn-sm/.btn-md/.btn-lg)
+     to override the default (md) padding. */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 bg-gradient-to-r from-primary-500 to-primary-700 text-white font-semibold py-2.5 px-5 text-sm rounded-full transition-all duration-200
+           hover:from-primary-600 hover:to-primary-800 hover:shadow-md active:scale-[0.97]
+           focus:outline-none focus:ring-2 focus:ring-primary-400 focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:shadow-none;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 bg-gray-100 text-gray-700 font-medium py-2.5 px-5 text-sm rounded-full transition-all duration-200
+           hover:bg-gray-200 active:scale-[0.97]
+           focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-2 border-2 border-primary-500 text-primary-600 font-semibold py-2.5 px-5 text-sm rounded-full transition-all duration-200
+           hover:bg-primary-50 active:scale-[0.97]
+           focus:outline-none focus:ring-2 focus:ring-primary-400 focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 bg-red-600 text-white font-semibold py-2.5 px-5 text-sm rounded-full transition-all duration-200
+           hover:bg-red-700 active:scale-[0.97]
+           focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 text-gray-600 font-medium py-2.5 px-5 text-sm rounded-full transition-all duration-200
+           hover:bg-gray-100 hover:text-gray-900 active:scale-[0.97]
+           focus:outline-none focus:ring-2 focus:ring-gray-300 focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-sm { @apply py-1.5 px-3 text-xs; }
+  .btn-lg { @apply py-3 px-6 text-base; }
+  .input-field {
+    @apply w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm
+           focus:ring-2 focus:ring-primary-300 focus:border-primary-400
+           outline-none transition-all duration-200
+           placeholder:text-gray-400;
+  }
+
+  /* Card hover lift — used on product/vendor/feature cards */
+  .card-lift {
+    @apply transition-all duration-300 hover:-translate-y-1 hover:shadow-lg;
+  }
+
+  /* Scroll reveal system — <Reveal/> adds .is-visible when in view.
+     Prefers reduced motion: .reveal shows instantly (see below). */
+  .reveal {
+    opacity: 0;
+    transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+    will-change: opacity, transform;
+  }
+  .reveal-up {
+    transform: translateY(10px);
+  }
+  .reveal-left {
+    transform: translateX(-14px);
+  }
+  .reveal-zoom {
+    transform: scale(0.97);
+  }
+  .reveal.is-visible {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@layer utilities {
+  /* Skeleton shimmer sweep (paired with animate-pulse) */
+  .skeleton-shimmer {
+    background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.5) 50%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    background-size: 200% 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal,
+  .reveal-up,
+  .reveal-left,
+  .reveal-zoom {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
