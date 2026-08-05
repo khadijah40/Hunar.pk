@@ -1,6 +1,4 @@
 const express = require('express');
-const path = require('path');
-const fs = require('fs');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
@@ -9,16 +7,6 @@ const cookieParser = require('cookie-parser');
 const { generalLimiter } = require('./middleware/rateLimiter');
 const errorHandler = require('./middleware/errorHandler');
 const ApiError = require('./utils/ApiError');
-
-// ── Local uploads (free, no Cloudinary) ─────────────────────────────
-// The multer middleware in middleware/upload.js writes files here. Ensure
-// the folder exists at boot so express.static has something to serve.
-// On Vercel the deployment bundle is read-only; /tmp is the only writable
-// path (and is ephemeral — see middleware/upload.js).
-const UPLOADS_DIR = process.env.VERCEL
-  ? '/tmp/uploads'
-  : path.join(__dirname, '../uploads');
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const app = express();
 
@@ -29,7 +17,7 @@ app.set('trust proxy', 1);
 // ── Security headers ────────────────────────────────────────────────
 app.use(
   helmet({
-    // Allow images/fonts/media from self, data:, and https (uploads are local, served at /uploads)
+    // Allow images/fonts/media from self, data:, and https (uploads live on Cloudinary)
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     contentSecurityPolicy: {
       directives: {
@@ -61,19 +49,6 @@ app.use('/api', generalLimiter);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
-
-// ── Static files: serve local uploads (product images, videos, docs) ──
-// nosniff ensures the browser never guesses a content-type from the bytes —
-// even if a malicious file somehow slips through, it can never be rendered as
-// HTML/script from the API origin. (Extensions are already server-controlled.)
-app.use(
-  '/uploads',
-  (_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    next();
-  },
-  express.static(UPLOADS_DIR)
-);
 
 // ── Logging ─────────────────────────────────────────────────────────
 if (process.env.NODE_ENV === 'development') {

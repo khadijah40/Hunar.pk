@@ -1,18 +1,20 @@
 const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
 const crypto = require('crypto');
+const cloudinary = require('cloudinary').v2;
 const ApiError = require('../utils/ApiError');
 
-// ── Storage root: server/uploads (gitignored) ──────────────────────
-// On Vercel only /tmp is writable and files DO NOT persist between
-// invocations — swap this for Cloudinary/Vercel Blob before relying on
-// uploads in production.
-const UPLOADS_ROOT = process.env.VERCEL
-  ? '/tmp/uploads'
-  : path.resolve(__dirname, '../../uploads');
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
 
-// Route by upload type into a subfolder under server/uploads.
+const cloudinaryConfigured = () =>
+  process.env.CLOUDINARY_CLOUD_NAME &&
+  process.env.CLOUDINARY_API_KEY &&
+  process.env.CLOUDINARY_API_SECRET;
+
+// Route by upload type into a subfolder under the hunar/ folder in Cloudinary.
 const subfolderFor = (req) => {
   if (req.baseUrl?.includes('products')) return 'products';
   if (req.baseUrl?.includes('vendors') || req.baseUrl?.includes('vendor')) return 'vendors';
@@ -24,7 +26,7 @@ const subfolderFor = (req) => {
 // ── Content sniffing ────────────────────────────────────────────────
 // The browser-supplied mimetype and filename are attacker-controlled, so we
 // never trust them. Instead the file's magic bytes decide the real type, and
-// the on-disk extension is DERIVED FROM THAT — a file named "fake-login.html"
+// the stored format is DERIVED FROM THAT — a file named "fake-login.html"
 // containing PNG bytes is stored as ".png" and served as image/png, never as
 // HTML. Anything that doesn't match a known signature is rejected outright.
 const SIGNATURES = [
@@ -40,83 +42,93 @@ const SIGNATURES = [
 
 const detectType = (head) => SIGNATURES.find((s) => s.test(head)) || null;
 
+// mp4/mov go through Cloudinary's video pipeline; everything else (including
+// PDF) is handled by the image pipeline.
+const resourceTypeFor = (ext) => (ext === 'mp4' || ext === 'mov' ? 'video' : 'image');
+
 const HEAD_BYTES = 64;
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
-// ── Custom storage engine ───────────────────────────────────────────
-// Stock diskStorage would have used the client's original extension
-// (e.g. "fake-login.html") in the filename. Instead we stream the file to a
-// temporary ".tmp" file, sniff its real content, and only then save it under
-// a server-chosen safe extension. This is enforced at the storage layer, so
-// every current and future upload route is covered automatically.
-const safeStorage = {
+// ── Custom storage engine: buffer → sniff → Cloudinary ──────────────
+// The file is buffered in memory (never written to disk — Vercel's filesystem
+// is read-only), its real content type is sniffed from magic bytes, and only
+// then is it streamed to Cloudinary under a server-chosen public_id/format.
+// This is enforced at the storage layer, so every current and future upload
+// route is covered automatically.
+const cloudinaryStorage = {
   _handleFile(req, file, cb) {
-    const dir = path.join(UPLOADS_ROOT, subfolderFor(req));
-    fs.mkdirSync(dir, { recursive: true });
-    const tmpPath = path.join(dir, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.tmp`);
+    if (!cloudinaryConfigured()) {
+      return cb(
+        ApiError.internal(
+          'File storage is not configured (CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET missing)'
+        )
+      );
+    }
 
-    const head = [];
-    let headLen = 0;
+    const chunks = [];
     let size = 0;
     let overflow = false;
-
-    const finish = (err, info) => {
-      if (err) {
-        fs.unlink(tmpPath, () => cb(err));
-      } else {
-        cb(null, info);
-      }
-    };
-
-    const out = fs.createWriteStream(tmpPath, { flags: 'w' });
 
     file.stream.on('data', (chunk) => {
       size += chunk.length;
       if (size > MAX_FILE_SIZE) overflow = true;
-      if (headLen < HEAD_BYTES) {
-        const need = HEAD_BYTES - headLen;
-        head.push(chunk.subarray(0, Math.min(need, chunk.length)));
-        headLen += Math.min(need, chunk.length);
-      }
-      out.write(chunk);
+      if (!overflow) chunks.push(chunk);
     });
 
-    file.stream.on('end', () => out.end());
-    file.stream.on('error', (err) => { out.destroy(); fs.unlink(tmpPath, () => cb(err)); });
+    file.stream.on('error', (err) => cb(err));
 
-    out.on('error', (err) => fs.unlink(tmpPath, () => cb(err)));
-
-    out.on('finish', () => {
+    file.stream.on('end', () => {
       if (overflow) {
-        return finish(ApiError.badRequest(`File too large. Max size: 50MB`));
+        return cb(ApiError.badRequest('File too large. Max size: 50MB'));
       }
-      const sig = detectType(Buffer.concat(head));
+      const buffer = Buffer.concat(chunks);
+      const sig = detectType(buffer.subarray(0, HEAD_BYTES));
       if (!sig) {
-        return finish(
+        return cb(
           ApiError.badRequest(
             'Unsupported file type — the file content could not be recognized as an allowed format (JPEG, PNG, WebP, GIF, MP4, PDF)'
           )
         );
       }
-      const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${sig.ext}`;
-      const finalPath = path.join(dir, filename);
-      fs.rename(tmpPath, finalPath, (err) => {
-        if (err) return finish(err);
-        finish(null, {
-          path: finalPath,
-          size,
-          filename,
-          originalname: file.originalname,
-          mimetype: sig.mime, // canonical type, not the client's claim
-          encoding: file.encoding,
-        });
-      });
+
+      const resourceType = resourceTypeFor(sig.ext);
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          folder: `hunar/${subfolderFor(req)}`,
+          public_id: `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`,
+          resource_type: resourceType,
+          format: sig.ext,
+          overwrite: false,
+        },
+        (err, result) => {
+          if (err) {
+            console.error('Cloudinary upload failed:', err.message);
+            return cb(ApiError.internal('File upload failed, please try again'));
+          }
+          cb(null, {
+            path: result.secure_url,
+            size,
+            filename: result.public_id,
+            resourceType: result.resource_type,
+            originalname: file.originalname,
+            mimetype: sig.mime, // canonical type, not the client's claim
+            encoding: file.encoding,
+          });
+        }
+      );
+      uploadStream.end(buffer);
     });
   },
 
+  // Called by multer when a later file in the same request fails — best-effort
+  // cleanup of the already-uploaded asset.
   _removeFile(req, file, cb) {
-    if (file.path) fs.unlink(file.path, () => cb(null));
-    else cb(null);
+    if (!file.filename) return cb(null);
+    cloudinary.uploader.destroy(
+      file.filename,
+      { resource_type: file.resourceType || 'image' },
+      () => cb(null)
+    );
   },
 };
 
@@ -139,7 +151,7 @@ const fileFilter = (req, file, cb) => {
 
 // ── Multer instance ──────────────────────────────────────────────
 const upload = multer({
-  storage: safeStorage,
+  storage: cloudinaryStorage,
   fileFilter,
   limits: {
     fileSize: 50 * 1024 * 1024, // 50MB global limit
@@ -147,11 +159,7 @@ const upload = multer({
   },
 });
 
-// Public URL for a saved file, e.g. /uploads/products/123-abc.jpg.
-upload.publicUrl = (file) =>
-  `/uploads/${path
-    .relative(UPLOADS_ROOT, file.path)
-    .split(path.sep)
-    .join('/')}`;
+// Public URL for a saved file — the absolute Cloudinary secure_url.
+upload.publicUrl = (file) => file.path;
 
 module.exports = upload;
