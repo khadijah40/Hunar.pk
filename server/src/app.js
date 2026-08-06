@@ -8,6 +8,15 @@ const { generalLimiter } = require('./middleware/rateLimiter');
 const errorHandler = require('./middleware/errorHandler');
 const ApiError = require('./utils/ApiError');
 
+// Vercel's Express runtime imports src/app.js directly (it takes priority
+// over src/server.js), so the connectDB() call in server.js never runs there.
+// Connect here; mongoose buffers queries issued before the connection opens.
+if (process.env.VERCEL) {
+  require('./config/db')().catch((err) =>
+    console.error('MongoDB connection failed:', err.message)
+  );
+}
+
 const app = express();
 
 // Behind Vercel's proxy — required so express-rate-limit and secure cookies

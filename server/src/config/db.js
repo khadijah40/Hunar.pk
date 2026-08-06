@@ -13,7 +13,9 @@ const connectDB = async () => {
 
   try {
     const conn = await mongoose.connect(primaryUri, {
-      serverSelectionTimeoutMS: 3000,
+      // Fail fast on the localhost probe (so the in-memory fallback kicks in
+      // quickly), but give real remote clusters room for TLS + cold starts.
+      serverSelectionTimeoutMS: useDefaultLocalhost ? 3000 : 10000,
     });
     console.log(`MongoDB Connected: ${conn.connection.host}`);
     return conn;
