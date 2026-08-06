@@ -35,9 +35,22 @@ app.use(
 );
 
 // ── CORS ────────────────────────────────────────────────────────────
+// FRONTEND_URL may be a comma-separated list (Vercel serves the frontend on
+// several domains: project.vercel.app, git-branch aliases, previews).
+// Trailing slashes are stripped because browsers send the Origin header
+// without one and the match must be exact.
+const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+    origin: (origin, cb) => {
+      // No Origin header = same-origin or non-browser client (curl, health checks)
+      if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+      return cb(null, false);
+    },
     credentials: true,
   })
 );
