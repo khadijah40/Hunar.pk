@@ -8,15 +8,6 @@ const { generalLimiter } = require('./middleware/rateLimiter');
 const errorHandler = require('./middleware/errorHandler');
 const ApiError = require('./utils/ApiError');
 
-// Vercel's Express runtime imports src/app.js directly (it takes priority
-// over src/server.js), so the connectDB() call in server.js never runs there.
-// Connect here; mongoose buffers queries issued before the connection opens.
-if (process.env.VERCEL) {
-  require('./config/db')().catch((err) =>
-    console.error('MongoDB connection failed:', err.message)
-  );
-}
-
 const app = express();
 
 // Behind Vercel's proxy — required so express-rate-limit and secure cookies
@@ -63,6 +54,29 @@ app.use(
     credentials: true,
   })
 );
+
+// ── Database (Vercel) ─────────────────────────────────────────────
+// Vercel's Express runtime imports src/app.js directly (it takes priority
+// over src/server.js), so the connectDB() call in server.js never runs there.
+// Ensure a live connection on every request: if a cold-start attempt failed,
+// the next request retries instead of the instance staying broken forever.
+if (process.env.VERCEL) {
+  const ensureDB = require('./config/db').ensureConnection;
+  ensureDB().catch((err) =>
+    console.error('MongoDB connection failed:', err.message)
+  );
+  app.use(async (req, res, next) => {
+    try {
+      await ensureDB();
+      next();
+    } catch (err) {
+      console.error('MongoDB connection failed:', err.message);
+      res
+        .status(503)
+        .json({ success: false, message: 'Database unavailable, please retry' });
+    }
+  });
+}
 
 // ── Rate limiting ───────────────────────────────────────────────────
 app.use('/api', generalLimiter);
