@@ -52,4 +52,23 @@ const connectDB = async () => {
   }
 };
 
+// Shared, retrying connection for serverless (Vercel). Reuses an open or
+// in-progress connection; after a failure, the next call tries again.
+let pending = null;
+const ensureConnection = () => {
+  if (mongoose.connection.readyState === 1) return Promise.resolve();
+  if (!pending) {
+    pending = connectDB()
+      .then(() => {
+        pending = null;
+      })
+      .catch((err) => {
+        pending = null;
+        throw err;
+      });
+  }
+  return pending;
+};
+
 module.exports = connectDB;
+module.exports.ensureConnection = ensureConnection;
